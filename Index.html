@@ -317,27 +317,31 @@ const PG = {
 
       await window.bridge.initialize();
 
-      await window.bridge.initialize();
-
-PG.init().then(() => {
-    // Call your main game start function here, for example:
-    startGame();
-});
-
-
       this.ready = true;
-
       console.log("Playgama Bridge Initialized");
 
       window.bridge.platform.sendMessage("game_ready");
 
       return true;
-
     } catch (error) {
       console.error("Playgama Bridge Error:", error);
       return false;
     }
   },
+
+  showInterstitial(cb) {
+    try {
+      if (this.ready && window.bridge.advertisement) {
+        window.bridge.advertisement.showInterstitial();
+      }
+    } catch (error) {
+      console.error(error);
+    }
+
+    if (cb) cb();
+  }
+};
+
 
   showInterstitial(cb) {
     try {
