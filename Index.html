@@ -303,36 +303,18 @@
 (function(){
 'use strict';
 
-/* ---- Playgama Bridge Helper ---- */
 const PG = {
   ready: false,
 
-  async init(retryCount = 0) {
+  async init() {
     try {
-      if (!window.bridge) {
-        if (retryCount < 10) {
-          await new Promise(r => setTimeout(r, 300));
-          return this.init(retryCount + 1);
-        }
-        throw new Error("Window bridge not found after retries");
-      }
-
+      if (!window.bridge) { console.error("Playgama SDK not loaded"); return false; }
       await window.bridge.initialize();
-
       this.ready = true;
-      console.log("Playgama Bridge Initialized");
-
-      if (window.bridge.platform) {
-        window.bridge.platform.sendMessage("game_ready");
-      }
-
+      window.bridge.platform.sendMessage("game_ready");
       return true;
     } catch (error) {
-      console.warn("Playgama Bridge init retry:", retryCount, error);
-      if (retryCount < 8) {
-        await new Promise(r => setTimeout(r, 500));
-        return this.init(retryCount + 1);
-      }
+      console.error("Playgama Bridge Error:", error);
       return false;
     }
   },
