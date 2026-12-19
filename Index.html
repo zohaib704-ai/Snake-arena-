@@ -317,6 +317,14 @@ const PG = {
 
       await window.bridge.initialize();
 
+      await window.bridge.initialize();
+
+PG.init().then(() => {
+    // Call your main game start function here, for example:
+    startGame();
+});
+
+
       this.ready = true;
 
       console.log("Playgama Bridge Initialized");
