@@ -1,13 +1,21 @@
 
 {
-  "platform": "playgama",
-  "game": {
-    "name": "Snake Arena",
-    "orientation": "landscape"
+  "$schema": "https://bridge.playgama.com/v2/stable/schema.json",
+  "device": {
+    "useBuiltInOrientationPopup": true,
+    "supportedOrientations": ["landscape"]
   },
-  "features": {
-    "ads": true,
-    "leaderboard": false,
-    "storage": true
-  }
+  "advertisement": {
+    "interstitial": {
+      "preloadOnStart": true
+    },
+    "rewarded": {
+      "preloadOnStart": true
+    },
+    "useBuiltInErrorPopup": true,
+    "backfillId": ""
+  },
+  "payments": [],
+  "leaderboards": [],
+  "sendAnalyticsEvents": true
 }
