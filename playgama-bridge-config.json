@@ -1,0 +1,13 @@
+
+{
+  "platform": "playgama",
+  "game": {
+    "name": "Snake Arena",
+    "orientation": "landscape"
+  },
+  "features": {
+    "ads": true,
+    "leaderboard": false,
+    "storage": true
+  }
+}
