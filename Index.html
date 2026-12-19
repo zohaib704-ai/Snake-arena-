@@ -303,35 +303,6 @@
 (function(){
 'use strict';
 
-const PG = {
-  ready: false,
-
-  async init() {
-    try {
-      if (!window.bridge) { console.error("Playgama SDK not loaded"); return false; }
-      await window.bridge.initialize();
-      this.ready = true;
-      window.bridge.platform.sendMessage("game_ready");
-      return true;
-    } catch (error) {
-      console.error("Playgama Bridge Error:", error);
-      return false;
-    }
-  },
-
-  showInterstitial(cb) {
-    try {
-      if (this.ready && window.bridge.advertisement) {
-        window.bridge.advertisement.showInterstitial();
-      }
-    } catch (error) {
-      console.error(error);
-    }
-    if (cb) cb();
-  }
-};
-
-
 /* ---- 1. CONFIG ---- */
 const CFG = {
   ARENA_R: 1600,
@@ -394,7 +365,7 @@ const Store = {
 /* ---- 3. AUDIO ENGINE ---- */
 const Audio = {
   ctx:null, masterGain:null, musicGain:null, sfxGain:null,
-  enabled:false, musicTimer:null, musicStep:0,
+  enabled:false, musicTimer:null, musicStep:0, adMuted:false,
   init(){
     if(this.ctx) return;
     try{
@@ -415,12 +386,23 @@ const Audio = {
   },
   unlock(){
     this.init();
-    if(this.ctx && this.ctx.state==='suspended') this.ctx.resume();
+    if(this.ctx && this.ctx.state==='suspended' && !this.adMuted) this.ctx.resume();
   },
   setVolumes(){
     if(!this.ctx) return;
-    this.sfxGain.gain.value = Store.get('soundOn') ? Store.get('volSound')/100 : 0;
-    this.musicGain.gain.value = Store.get('musicOn') ? Store.get('volMusic')/100*0.5 : 0;
+    this.sfxGain.gain.value = (Store.get('soundOn') && !this.adMuted) ? Store.get('volSound')/100 : 0;
+    this.musicGain.gain.value = (Store.get('musicOn') && !this.adMuted) ? Store.get('volMusic')/100*0.5 : 0;
+  },
+  /* Mute everything while an ad is showing */
+  setAdMuted(v){
+    this.adMuted = !!v;
+    if(v){
+      this.stopMusic();
+      if(this.ctx && this.ctx.state==='running') this.ctx.suspend();
+    } else {
+      if(this.ctx && this.ctx.state==='suspended') this.ctx.resume();
+    }
+    this.setVolumes();
   },
   tone(freq, dur, type='sine', gain=0.2, dest=null){
     if(!this.enabled || !this.ctx || this.ctx.state==='suspended') return;
@@ -435,7 +417,7 @@ const Audio = {
     o.start(t); o.stop(t+dur+0.02);
   },
   play(name){
-    if(!Store.get('soundOn')) return;
+    if(!Store.get('soundOn') || this.adMuted) return;
     switch(name){
       case 'click': this.tone(660, .07, 'square', .12); break;
       case 'food': this.tone(880, .09, 'sine', .16); setTimeout(()=>this.tone(1320,.07,'sine',.10),30); break;
@@ -449,12 +431,12 @@ const Audio = {
     }
   },
   startMusic(){
-    if(!Store.get('musicOn') || !this.enabled || this.musicTimer || this.ctx.state==='suspended') return;
+    if(!Store.get('musicOn') || !this.enabled || this.musicTimer || this.adMuted || this.ctx.state==='suspended') return;
     const scale = [0,3,5,7,10,12,15,12,10,7,5,3];
     const root = 220;
     this.musicStep = 0;
     this.musicTimer = setInterval(()=>{
-      if(!Store.get('musicOn') || !this.enabled || this.ctx.state==='suspended') return;
+      if(!Store.get('musicOn') || !this.enabled || this.adMuted || this.ctx.state==='suspended') return;
       const step = this.musicStep % scale.length;
       const freq = root * Math.pow(2, scale[step]/12);
       this.tone(freq, .32, 'triangle', .06, this.musicGain);
@@ -464,6 +446,87 @@ const Audio = {
   },
   stopMusic(){
     if(this.musicTimer){ clearInterval(this.musicTimer); this.musicTimer=null; }
+  }
+};
+
+/* ---- Playgama Bridge Helper ---- */
+const PG = {
+  ready: false,
+  adBusy: false,
+  adOpened: false,
+  pendingCb: null,
+  adTimer: null,
+
+  async init() {
+    try {
+      if (!window.bridge) {
+        console.error("Playgama SDK not loaded");
+        return false;
+      }
+
+      await window.bridge.initialize();
+      this.ready = true;
+      console.log("Playgama Bridge Initialized");
+
+      // Listen for interstitial state changes: loading / opened / closed / failed
+      try {
+        if (window.bridge.advertisement && window.bridge.advertisement.on) {
+          const evt = (window.bridge.EVENT_NAME && window.bridge.EVENT_NAME.INTERSTITIAL_STATE_CHANGED) || 'interstitial_state_changed';
+          window.bridge.advertisement.on(evt, (state) => this.onAdState(state));
+        }
+      } catch (e) { console.error(e); }
+
+      try { window.bridge.platform.sendMessage("game_ready"); } catch (e) {}
+
+      return true;
+    } catch (error) {
+      console.error("Playgama Bridge Error:", error);
+      return false;
+    }
+  },
+
+  onAdState(state) {
+    if (state === 'opened') {
+      this.adOpened = true;
+      clearTimeout(this.adTimer);
+      Audio.setAdMuted(true);
+    } else if (state === 'closed' || state === 'failed') {
+      this.finishAd();
+    }
+  },
+
+  finishAd() {
+    clearTimeout(this.adTimer);
+    this.adTimer = null;
+    this.adBusy = false;
+    this.adOpened = false;
+    Audio.setAdMuted(false);
+    const cb = this.pendingCb;
+    this.pendingCb = null;
+    if (cb) cb();
+  },
+
+  showInterstitial(cb) {
+    // No SDK, or an ad is already running: continue the game immediately
+    if (!this.ready || !window.bridge || !window.bridge.advertisement || this.adBusy) {
+      if (cb) cb();
+      return;
+    }
+    this.adBusy = true;
+    this.adOpened = false;
+    this.pendingCb = cb || null;
+
+    // Safety net: if the ad never opens (cooldown / no fill), continue anyway
+    this.adTimer = setTimeout(() => {
+      if (!this.adOpened) this.finishAd();
+    }, 4000);
+
+    try {
+      window.bridge.advertisement.showInterstitial();
+    } catch (error) {
+      console.error(error);
+      this.finishAd();
+    }
   }
 };
 
@@ -1102,7 +1165,8 @@ const Game = {
           s.score += f.value * 5;
           if(s.isPlayer){
             this.foodCollected++;
-            if(f.special){ Audio.play('special'); Store.inc('totalFood', 1); }
+            // totalFood is added once in gameOver() (no double counting)
+            if(f.special) Audio.play('special');
             else Audio.play('food');
             if(Store.get('vibration') && navigator.vibrate) navigator.vibrate(8);
             if(!this.lowGfx){
