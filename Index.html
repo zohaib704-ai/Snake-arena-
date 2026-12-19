@@ -303,28 +303,50 @@
 (function(){
 'use strict';
 
+
 /* ---- Playgama Bridge Helper ---- */
 const PG = {
   ready: false,
-  init(){
-    try{
-      if(window.bridge){
-        bridge.initialize().then(()=>{
-          this.ready = true;
-          bridge.platform.sendMessage('game_ready');
-        }).catch(()=>{});
+
+  async init() {
+    try {
+      if (!window.bridge) {
+        console.error("Playgama SDK not loaded");
+        return false;
       }
-    }catch(e){}
+
+      await window.bridge.initialize();
+
+      this.ready = true;
+
+      console.log("Playgama Bridge Initialized");
+
+      window.bridge.platform.sendMessage("game_ready");
+
+      return true;
+
+    } catch (error) {
+      console.error("Playgama Bridge Error:", error);
+      return false;
+    }
   },
-  showInterstitial(cb){
-    try{
-      if(this.ready && window.bridge && bridge.advertisement){
-        bridge.advertisement.showInterstitial();
+
+  showInterstitial(cb) {
+    try {
+      if (
+        this.ready &&
+        window.bridge.advertisement
+      ) {
+        window.bridge.advertisement.showInterstitial();
       }
-    }catch(e){}
-    if(cb) cb();
+    } catch (error) {
+      console.error(error);
+    }
+
+    if (cb) cb();
   }
 };
+
 
 /* ---- 1. CONFIG ---- */
 const CFG = {
